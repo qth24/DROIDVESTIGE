@@ -47,8 +47,8 @@ thư mục `obs/`, không nhận `truth/`, nên model không đọc được đ�
 2. **Mọi kịch bản đều có 8 event.** Chỉ cần đếm event còn lại là biết đã mất bao nhiêu. Markov không
    dùng thông tin này, nhưng LSTM hay Transformer có thể học theo. Phải sửa trước khi train chúng.
    Một test `xfail` đang ghi lại lỗi này.
-3. **Hai edge rule là đề xuất.** X1 (đọc dữ liệu rồi ghi ra file) và X2 (tạo file rồi xóa) chưa có
-   trong bản thiết kế.
+3. **Các edge rule X1 đến X5 là đề xuất**, chưa được duyệt. Định nghĩa nằm ở đầu file
+   `droidvestige/synthetic.py`.
 4. **Các ngưỡng là phỏng đoán**: gộp event trong 60 s, window 60 s, Markov cần ít nhất 3 lần và 50%.
    Chúng chưa được chọn trên tập dev.
 5. **Unknown được chấm dựa trên thư viện kịch bản**, nên chỉ đúng với kịch bản tự viết, không dùng

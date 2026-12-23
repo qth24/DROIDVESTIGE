@@ -3,7 +3,9 @@
 Dựng lại chuỗi tấn công của Android malware khi chỉ còn một phần forensic evidence.
 
 Đây là luồng nhỏ đầu tiên: tạo log giả, che bớt, cho model đoán phần bị che, rồi chấm điểm.
-Repo không chứa malware, không kết nối mạng và không cần emulator hay GPU.
+Phần này không cần emulator hay GPU. Repo không chứa malware.
+
+Để thu log thật từ app mô phỏng trên Windows 11, xem [docs/windows.md](docs/windows.md).
 
 ## Chạy thử
 
@@ -29,6 +31,9 @@ python -m pytest
 | Che log | `droidvestige/masking.py` | M1 ngẫu nhiên, M2 mất cả nguồn, M3 mất stage, M4 mất phần cũ nhất |
 | Baseline | `droidvestige/baselines.py` | Copy, đoán ngẫu nhiên, Markov |
 | Chấm điểm | `droidvestige/scoring.py` | HER, ERR_h, Edge F1, Unknown, Brier |
+| App mô phỏng | `simulator/` | Chạy cặp P7 trong emulator, vô hại |
+| Thu log | `droidvestige/collect.py` | Chạy app và lưu log của 4 nguồn |
+| Đổi log | `droidvestige/convert.py` | Đổi log thật về định dạng chung |
 
 Có thể chạy từng bước bằng `generate`, `mask`, `fit`, `predict`, `score`. Lệnh `predict` chỉ nhận
 thư mục `obs/`, không nhận `truth/`, nên model không đọc được đáp án.

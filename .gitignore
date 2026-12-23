@@ -12,3 +12,7 @@ __pycache__/
 *.zip
 .env
 *.key
+.gradle/
+.idea/
+build/
+local.properties

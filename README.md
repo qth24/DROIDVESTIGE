@@ -1,61 +1,65 @@
 # DROIDVESTIGE
 
-Dựng lại chuỗi tấn công của Android malware khi chỉ còn một phần forensic evidence.
+Reconstruct the attack chain of Android malware when only part of the forensic evidence survives.
 
-Đây là luồng nhỏ đầu tiên: tạo log giả, che bớt, cho model đoán phần bị che, rồi chấm điểm.
-Phần này không cần emulator hay GPU. Repo không chứa malware.
+This is the first small end-to-end flow: create synthetic logs, hide part of them, let a model
+guess what was hidden, then score the guess. It needs no emulator and no GPU. This repository
+contains no malware.
 
-Để thu log thật từ app mô phỏng trên Windows 11, xem [docs/windows.md](docs/windows.md).
+To collect real logs from the simulator app on Windows 11, see [docs/windows.md](docs/windows.md).
 
-## Chạy thử
+## Quick start
 
-Cần Python 3.10 trở lên. Phần chính không cần cài thêm thư viện.
+You need Python 3.10 or newer. The main package has no other dependencies.
 
 ```bash
 python -m droidvestige.cli demo --out out/demo
 ```
 
-Kết quả nằm ở `out/demo/report.md`. Để chạy test:
+The results are in `out/demo/report.md`. To run the tests:
 
 ```bash
 pip install pytest
 python -m pytest
 ```
 
-## Các bước
+## Components
 
-| Bước | File | Việc làm |
+| Part | Location | What it does |
 |---|---|---|
-| Schema | `droidvestige/schema.py` | Định nghĩa event, edge, record; gộp record còn sót thành event |
-| Log giả | `droidvestige/synthetic.py` | 4 cặp kịch bản P4, P6, P7, P9; hai nửa A và B chỉ khác nhau một bước |
-| Che log | `droidvestige/masking.py` | M1 ngẫu nhiên, M2 mất cả nguồn, M3 mất stage, M4 mất phần cũ nhất |
-| Baseline | `droidvestige/baselines.py` | Copy, đoán ngẫu nhiên, Markov |
-| Chấm điểm | `droidvestige/scoring.py` | HER, ERR_h, Edge F1, Unknown, Brier |
-| App mô phỏng | `simulator/` | Chạy cặp P7 trong emulator, vô hại |
-| Thu log | `droidvestige/collect.py` | Chạy app và lưu log của 4 nguồn |
-| Đổi log | `droidvestige/convert.py` | Đổi log thật về định dạng chung |
+| Schema | `droidvestige/schema.py` | Defines events, edges and records; merges surviving records into events |
+| Synthetic logs | `droidvestige/synthetic.py` | Four scenario pairs (P4, P6, P7, P9); halves A and B differ in one step |
+| Masking | `droidvestige/masking.py` | M1 random loss, M2 source loss, M3 stage loss, M4 loss of the oldest records |
+| Baselines | `droidvestige/baselines.py` | Copy, random guess, Markov |
+| Scoring | `droidvestige/scoring.py` | HER, ERR_h, edge F1, Unknown, Brier |
+| Simulator app | `simulator/` | Benign app that runs pair P7 in an emulator |
+| Log collection | `droidvestige/collect.py` | Runs the app and saves logs from four sources |
+| Log conversion | `droidvestige/convert.py` | Converts real logs to the common format |
 
-Có thể chạy từng bước bằng `generate`, `mask`, `fit`, `predict`, `score`. Lệnh `predict` chỉ nhận
-thư mục `obs/`, không nhận `truth/`, nên model không đọc được đáp án.
+You can also run each step on its own with `generate`, `mask`, `fit`, `predict` and `score`. The
+`predict` command takes only the `obs/` folder, not `truth/`, so a model cannot read the answers.
 
-## Đọc kết quả
+## Reading the results
 
-- **HER**: trong các event model suy ra, bao nhiêu phần là bịa. Càng thấp càng tốt.
-- **ERR_h**: trong các event bị che, bao nhiêu phần được tìm lại đúng. Càng cao càng tốt.
-- **ERR_h_ceiling**: mức ERR_h cao nhất có thể đạt. Nếu mọi log nhắc đến một file đều mất, không
-  model nào gọi đúng tên file đó được.
-- Dấu `-` nghĩa là không tính được, ví dụ HER khi model không suy ra event nào.
+- **HER** (hallucinated event rate): the share of inferred events that are wrong. Lower is better.
+- **ERR_h**: the share of hidden events that were recovered correctly. Higher is better.
+- **ERR_h_ceiling**: the highest ERR_h that is possible. If every log line that mentions a file is
+  gone, no model can name that file.
+- `-` means the value is undefined, for example HER when a model infers no event.
 
-## Giới hạn hiện tại
+## Current limitations
 
-1. **Đây là log giả.** Số liệu chỉ cho biết code chạy đúng, không dùng làm kết quả nghiên cứu.
-2. **Mọi kịch bản đều có 8 event.** Chỉ cần đếm event còn lại là biết đã mất bao nhiêu. Markov không
-   dùng thông tin này, nhưng LSTM hay Transformer có thể học theo. Phải sửa trước khi train chúng.
-   Một test `xfail` đang ghi lại lỗi này.
-3. **Các edge rule X1 đến X5 là đề xuất**, chưa được duyệt. Định nghĩa nằm ở đầu file
+1. **The demo uses synthetic logs.** Its numbers only show that the code works. They are not
+   research results.
+2. **Log collection has not been run on a real emulator yet.** Its parsers are tested on
+   hand-written lines only.
+3. **Every scenario has 8 events**, so counting the visible events reveals how many are hidden.
+   Markov does not use this, but an LSTM or a Transformer could learn it. This must be fixed before
+   training such models. An `xfail` test records the problem.
+4. **Edge rules X1 to X5 are proposals** that have not been approved. They are defined at the top of
    `droidvestige/synthetic.py`.
-4. **Các ngưỡng là phỏng đoán**: gộp event trong 60 s, window 60 s, Markov cần ít nhất 3 lần và 50%.
-   Chúng chưa được chọn trên tập dev.
-5. **Unknown được chấm dựa trên thư viện kịch bản**, nên chỉ đúng với kịch bản tự viết, không dùng
-   được cho malware thật.
-6. Chưa có trạng thái Contradictory và verifier.
+5. **The thresholds are guesses**: events merge within 60 s, the link window is 60 s, and Markov
+   needs at least 3 occurrences and a 50% share. They have not been tuned on a development set.
+6. **Unknown is scored against the scenario library**, so it is valid for scripted scenarios only,
+   not for real malware.
+7. The Contradictory state and the verifier are not implemented yet.

@@ -27,7 +27,7 @@ ACCOUNT = "droidvestige"  # marks the fake contacts we create, so that only thos
 FILES_DIR = f"/data/user/0/{PACKAGE}/files"
 GRANT_FILES = ("/data/misc_de/0/apexdata/com.android.permission/runtime-permissions.xml",
                "/data/system/users/0/runtime-permissions.xml")
-TOOLS = ("strace", "tcpdump", "inotifyd", "timeout")
+TOOLS = ("strace", "inotifyd", "timeout")
 MAX_SECONDS = 180
 
 
@@ -85,6 +85,10 @@ class Device:
         return float(self.shell("date +%s.%N"))
 
 
+def has(d: Device, tool: str) -> bool:
+    return bool(d.shell(f"command -v {tool}", check=False))
+
+
 def check(d: Device) -> None:
     """Fail early, naming everything that is missing."""
     d.run("root", check=False)
@@ -96,13 +100,15 @@ def check(d: Device) -> None:
         problems.append("this device is not an Android emulator.")
     if int(d.shell("getprop ro.build.version.sdk")) < 31:
         problems.append("Android 12 (API 31) or newer is needed.")
-    missing = [t for t in TOOLS if not d.shell(f"command -v {t}", check=False)]
+    missing = [t for t in TOOLS if not has(d, t)]
     if missing:
         problems.append("the emulator image lacks: " + ", ".join(missing))
     if problems:
         raise Stop("\n".join(problems))
     print(f"OK: {d.serial}, Android {d.shell('getprop ro.build.version.release')}, "
           f"{d.shell('getprop ro.product.cpu.abi')}, tools: {', '.join(TOOLS)}")
+    if not has(d, "tcpdump"):
+        print("WARNING: this image has no tcpdump, so the network source will be empty.")
 
 
 class Receiver:
@@ -211,9 +217,11 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
         streams["syscall"] = d.stream(
             f"exec timeout -s INT {MAX_SECONDS} strace -f -ttt -s 0 "
             f"-e trace=openat,unlinkat,connect,sendto,write -p {pid}", raw / "syscall.txt")
-        streams["network"] = d.stream(
-            f"exec timeout -s INT {MAX_SECONDS} tcpdump -i any -nn -tt -l "
-            f"tcp port {PORT}", raw / "network.txt")
+        (raw / "network.txt").touch()
+        if has(d, "tcpdump"):
+            streams["network"] = d.stream(
+                f"exec timeout -s INT {MAX_SECONDS} tcpdump -i any -nn -tt -l "
+                f"tcp port {PORT}", raw / "network.txt")
         streams["filesystem"] = d.stream(
             f"timeout {MAX_SECONDS} inotifyd - {FILES_DIR}:nwd | "
             'while read -r line; do echo "$(date +%s.%N) $line"; done', raw / "filesystem.txt")

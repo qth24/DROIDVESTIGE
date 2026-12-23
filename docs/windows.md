@@ -31,6 +31,7 @@ python -m droidvestige.collect check
 ```
 
 Nếu thấy `OK` thì làm tiếp. Nếu thấy `STOPPED`, dòng sau nó cho biết còn thiếu gì.
+Nếu thấy `WARNING` về tcpdump, bạn vẫn chạy được, nhưng nguồn network sẽ trống. Báo lại để xử lý.
 
 ## 3. Build app
 

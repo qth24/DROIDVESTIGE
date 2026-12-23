@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+/out/
+# Never commit samples, captures, device data or credentials: this repository is public.
+*.apk
+*.dex
+*.pcap
+*.pcapng
+*.pftrace
+*.img
+*.zip
+.env
+*.key

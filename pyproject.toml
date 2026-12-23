@@ -1,0 +1,19 @@
+[project]
+name = "droidvestige"
+version = "0.1.0"
+description = "Reconstruct Android attack chains from partial evidence: masking, baselines and scoring"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["droidvestige"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

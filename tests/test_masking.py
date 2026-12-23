@@ -118,3 +118,12 @@ def test_recording_round_trips_and_validates():
                    "vary the chain length before training any learned model")
 def test_chain_length_does_not_reveal_how_much_is_hidden():
     assert len({len(steps) for steps in SCENARIOS.values()}) > 1
+
+
+def test_app_start_is_a_cause_only_when_nothing_else_triggered_the_action():
+    for steps in SCENARIOS.values():
+        start = next(s for s in steps if s.action == "proc.start")
+        for s in steps:
+            if any(rule == "X4" for _, _, rule in s.causes):
+                assert s.causes == (("start", "enabling", "X4"),)
+                assert s.subject == start.object

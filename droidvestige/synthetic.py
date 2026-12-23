@@ -8,7 +8,7 @@ not cover are marked as proposals (C1 is only for a process that was forked or e
   X1  data read, then written into a file (L2; same token at both ends)
   X2  a file is created, then deleted (enabling; same inode)
   X3  an app is installed, then runs for the first time (enabling)
-  X4  an app starts, then acts by itself (enabling)
+  X4  an app starts, then the same process acts with no other trigger (enabling)
   X5  a connection opens, then data arrives on it (enabling; same socket)
 """
 from __future__ import annotations

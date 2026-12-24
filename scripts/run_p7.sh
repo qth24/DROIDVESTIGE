@@ -16,7 +16,7 @@ apk=simulator/app/build/outputs/apk/debug/app-debug.apk
 stop() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
 
 [ -x "$adb" ] && [ -f "$apk" ] || stop "run scripts/setup_ubuntu.sh first."
-[ -w /dev/kvm ] || stop "you may not use /dev/kvm yet. Restart Ubuntu, then try again."
+[ -w /dev/kvm ] || stop "you may not use /dev/kvm yet. Restart Ubuntu (in WSL: wsl --shutdown), then try again."
 ! "$adb" devices | grep -q '^emulator-' || stop "an emulator is already running. Close it first."
 
 mkdir -p "$out"

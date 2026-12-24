@@ -9,7 +9,8 @@ do not need a VM, [docs/windows.md](windows.md) is simpler. On a physical Ubuntu
 ## 1. Create the VM (Windows)
 
 Hyper-V needs Windows 11 Pro, Enterprise or Education. Check your edition under
-**Settings > System > About**. On Windows 11 Home, see [Without Hyper-V](#without-hyper-v).
+**Settings > System > About**. On Windows 11 Home, use [docs/wsl.md](wsl.md) for P7, or see
+[Without Hyper-V](#without-hyper-v).
 
 Open PowerShell **as administrator**, turn on Hyper-V, and restart Windows:
 

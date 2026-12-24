@@ -18,6 +18,7 @@ step "Checking this machine"
 [ "$(id -u)" -ne 0 ] || stop "run this as your normal user; it asks for sudo when needed."
 [ "$(uname -m)" = x86_64 ] || stop "an x86_64 machine is needed, this is $(uname -m)."
 [ -e /dev/kvm ] || stop "/dev/kvm is missing, so the emulator cannot run.
+In WSL, see the problems section of docs/wsl.md.
 In a virtual machine, shut it down and turn on nested virtualization (see docs/ubuntu-vm.md).
 On a physical machine, turn on Intel VT-x or AMD-V in the BIOS."
 free_gb=$(df --output=avail -BG "$HOME" | tail -1 | tr -dc '0-9')
@@ -66,7 +67,7 @@ ls -l "$REPO/simulator/app/build/outputs/apk/debug/app-debug.apk"
 
 if [ ! -w /dev/kvm ]; then
     sudo usermod -aG kvm "$USER"
-    step "Done. Restart Ubuntu once, so that you may use /dev/kvm. Then run: scripts/run_p7.sh"
+    step "Done. Restart Ubuntu once (in WSL: wsl --shutdown), so that you may use /dev/kvm. Then run: scripts/run_p7.sh"
 else
     step "Done. Next: scripts/run_p7.sh"
 fi

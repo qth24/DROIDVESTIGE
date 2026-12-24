@@ -6,8 +6,11 @@ This is the first small end-to-end flow: create synthetic logs, hide part of the
 guess what was hidden, then score the guess. It needs no emulator and no GPU. This repository
 contains no malware.
 
-To collect real logs from the simulator app, see [docs/ubuntu-vm.md](docs/ubuntu-vm.md) (Ubuntu, also
-in a VM on Windows 11) or [docs/windows.md](docs/windows.md) (directly on Windows 11).
+To collect real logs from the simulator app, follow one of these guides:
+
+- [docs/wsl.md](docs/wsl.md): WSL 2 on Windows 11, Home or Pro. The simplest option.
+- [docs/ubuntu-vm.md](docs/ubuntu-vm.md): an Ubuntu VM on Windows 11 Pro, or a physical Ubuntu PC.
+- [docs/windows.md](docs/windows.md): directly on Windows 11.
 
 ## Quick start
 

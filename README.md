@@ -53,8 +53,9 @@ You can also run each step on its own with `generate`, `mask`, `fit`, `predict` 
 
 1. **The demo uses synthetic logs.** Its numbers only show that the code works. They are not
    research results.
-2. **Log collection has not been run on a real emulator yet.** Its parsers are tested on
-   hand-written lines only.
+2. **Log collection has only been tried on one emulator image**: Android 15 (API 35), Google APIs,
+   x86_64, on Linux and without hardware acceleration, using longer time limits than the defaults.
+   It has not been run on Windows yet.
 3. **Every scenario has 8 events**, so counting the visible events reveals how many are hidden.
    Markov does not use this, but an LSTM or a Transformer could learn it. This must be fixed before
    training such models. An `xfail` test records the problem.

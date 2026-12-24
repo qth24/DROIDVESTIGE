@@ -26,10 +26,13 @@ from .convert import PACKAGE, convert
 PORT = 8080
 ACCOUNT = "droidvestige"  # marks the fake contacts we create, so that only those are removed
 FILES_DIR = f"/data/user/0/{PACKAGE}/files"
-GRANT_FILES = ("/data/misc_de/0/apexdata/com.android.permission/runtime-permissions.xml",
+# Android 15 keeps permission grants in access.abx; older versions use the XML files.
+GRANT_FILES = ("/data/misc_de/0/apexdata/com.android.permission/access.abx",
+               "/data/misc_de/0/apexdata/com.android.permission/runtime-permissions.xml",
                "/data/system/users/0/runtime-permissions.xml")
 TOOLS = ("strace", "inotifyd", "timeout")
 MAX_SECONDS = 180
+COMMAND_SECONDS = 180  # for one adb command
 
 
 class Stop(Exception):
@@ -68,8 +71,12 @@ class Device:
         self.serial = pick_emulator(out)
 
     def run(self, *args: str, check: bool = True) -> str:
-        p = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=180)
+        try:
+            p = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True,
+                               text=True, encoding="utf-8", errors="replace",
+                               timeout=COMMAND_SECONDS)
+        except subprocess.TimeoutExpired as e:
+            raise Stop(f"the emulator is too slow or stuck: adb {' '.join(args)}") from e
         if check and p.returncode:
             raise Stop(f"adb {' '.join(args)} failed:\n{(p.stdout + p.stderr).strip()}")
         return p.stdout.strip()
@@ -158,8 +165,10 @@ class Receiver:
 RAW = "content://com.android.contacts/raw_contacts"
 
 
-def remove_contacts(d: Device) -> None:
-    d.shell(f"""content delete --uri {RAW} --where "account_name='{ACCOUNT}'" """)
+def remove_contacts(d: Device, check: bool = True) -> None:
+    # Without caller_is_syncadapter, Android only marks the rows as deleted and keeps them.
+    d.shell(f"content delete --uri '{RAW}?caller_is_syncadapter=true"
+            f"&account_name={ACCOUNT}&account_type={ACCOUNT}'", check=check)
 
 
 def add_contacts(d: Device, names: list[str]) -> None:
@@ -188,6 +197,14 @@ def wait_for(what: str, probe, seconds: float):
     raise Stop(f"timed out waiting for {what}")
 
 
+def grant_time(d: Device, after: float) -> str:
+    """When a permission file was last written, or "" if none was written since `after`."""
+    times = d.shell("; ".join(f"date -r {f} +%s.%N 2>/dev/null" for f in GRANT_FILES),
+                    check=False).split()
+    newest = max(times, key=float, default="0")
+    return newest if float(newest) >= after else ""
+
+
 def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
     check(d)
     if not apk.exists():
@@ -203,6 +220,10 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
 
     receiver, streams, truth, capture = Receiver(), {}, {}, None
     try:
+        # The emulator does not record Wi-Fi traffic, so use its other network interface.
+        d.shell("svc wifi disable")
+        wait_for("the emulator to reach this computer", lambda: " 0% packet loss" in d.shell(
+            "ping -c 1 -W 2 10.0.2.2", check=False), 60)
         d.run("uninstall", PACKAGE, check=False)
         add_contacts(d, [token, "DV_Test_Person"])
         d.run("logcat", "-b", "all", "-c", check=False)
@@ -225,10 +246,10 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
         truth["grant"] = d.now()
         for permission in ("READ_CONTACTS", "SEND_SMS"):
             d.shell(f"pm grant {PACKAGE} android.permission.{permission}")
-        time.sleep(5)  # Android writes the permission file a moment later
-        facts["grant_mtime"] = next(
-            (v for f in GRANT_FILES if (v := d.shell(f"date -r {f} +%s.%N 2>/dev/null",
-                                                     check=False))), "")
+        # Android writes the permission file a moment later.
+        facts["grant_mtime"] = wait_for(
+            "Android to save the permission", lambda: grant_time(d, truth["grant"]), 20)
+        time.sleep(2)
 
         # Each collector stops by itself on the device after MAX_SECONDS.
         streams["syscall"] = d.stream(
@@ -265,7 +286,7 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
             if capture.exists():
                 shutil.move(capture, raw / "network.pcap")
         receiver.close()
-        remove_contacts(d)
+        remove_contacts(d, check=False)
 
     facts["clock_offset"] = d.clock_offset()
     (raw / "oracle.txt").write_text(text, encoding="utf-8")

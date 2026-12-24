@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,7 @@ def find_adb() -> str:
     homes = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT")]
     if os.environ.get("LOCALAPPDATA"):
         homes.append(os.path.join(os.environ["LOCALAPPDATA"], "Android", "Sdk"))
+    homes.append(Path.home() / "Android" / "Sdk")
     for home in filter(None, homes):
         path = Path(home) / "platform-tools" / exe
         if path.exists():
@@ -84,9 +86,26 @@ class Device:
     def now(self) -> float:
         return float(self.shell("date +%s.%N"))
 
+    def clock_offset(self) -> float:
+        """Device clock minus this computer's clock, from the quickest of five tries."""
+        tries = []
+        for _ in range(5):
+            before = time.time()
+            device = self.now()
+            after = time.time()
+            tries.append((after - before, device - (before + after) / 2))
+        return min(tries)[1]
 
-def has(d: Device, tool: str) -> bool:
-    return bool(d.shell(f"command -v {tool}", check=False))
+    def start_capture(self) -> Path:
+        """The emulator itself records the traffic (images do not ship tcpdump)."""
+        name = f"droidvestige-{time.time_ns()}.pcap"
+        answer = self.run("emu", "network", "capture", "start", name)
+        path = re.search(r"capturing to (.*\S)", answer)  # newer emulators choose the folder
+        if path:
+            return Path(path[1])
+        if "OK" not in answer:
+            raise Stop(f"the emulator could not record traffic: {answer}")
+        return Path(self.run("emu", "avd", "path").splitlines()[0]) / name
 
 
 def check(d: Device) -> None:
@@ -100,15 +119,13 @@ def check(d: Device) -> None:
         problems.append("this device is not an Android emulator.")
     if int(d.shell("getprop ro.build.version.sdk")) < 31:
         problems.append("Android 12 (API 31) or newer is needed.")
-    missing = [t for t in TOOLS if not has(d, t)]
+    missing = [t for t in TOOLS if not d.shell(f"command -v {t}", check=False)]
     if missing:
         problems.append("the emulator image lacks: " + ", ".join(missing))
     if problems:
         raise Stop("\n".join(problems))
     print(f"OK: {d.serial}, Android {d.shell('getprop ro.build.version.release')}, "
           f"{d.shell('getprop ro.product.cpu.abi')}, tools: {', '.join(TOOLS)}")
-    if not has(d, "tcpdump"):
-        print("WARNING: this image has no tcpdump, so the network source will be empty.")
 
 
 class Receiver:
@@ -184,7 +201,7 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
     token = f"DV_CANARY_{rng.getrandbits(48):012x}"
     print(f"Run {raw.name}")
 
-    receiver, streams, truth = Receiver(), {}, {}
+    receiver, streams, truth, capture = Receiver(), {}, {}, None
     try:
         d.run("uninstall", PACKAGE, check=False)
         add_contacts(d, [token, "DV_Test_Person"])
@@ -217,11 +234,7 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
         streams["syscall"] = d.stream(
             f"exec timeout -s INT {MAX_SECONDS} strace -f -ttt -s 0 "
             f"-e trace=openat,unlinkat,connect,sendto,write -p {pid}", raw / "syscall.txt")
-        (raw / "network.txt").touch()
-        if has(d, "tcpdump"):
-            streams["network"] = d.stream(
-                f"exec timeout -s INT {MAX_SECONDS} tcpdump -i any -nn -tt -l "
-                f"tcp port {PORT}", raw / "network.txt")
+        capture = d.start_capture()
         streams["filesystem"] = d.stream(
             f"timeout {MAX_SECONDS} inotifyd - {FILES_DIR}:nwd | "
             'while read -r line; do echo "$(date +%s.%N) $line"; done', raw / "filesystem.txt")
@@ -244,12 +257,17 @@ def run(d: Device, apk: Path, scenario: str, out: Path, seed: int) -> Path:
     finally:
         for name, p in streams.items():
             p.terminate()
-        # Only ours: strace and tcpdump carry our arguments.
-        d.shell(f"pkill -INT -f 'strace -f -ttt -s 0'; pkill -INT -f 'tcp port {PORT}'; "
-                f"pkill -f 'inotifyd - {FILES_DIR}'", check=False)
+        # Only ours: the patterns are our own arguments.
+        d.shell(f"pkill -INT -f 'strace -f -ttt -s 0'; pkill -f 'inotifyd - {FILES_DIR}'",
+                check=False)
+        if capture:
+            d.run("emu", "network", "capture", "stop", check=False)
+            if capture.exists():
+                shutil.move(capture, raw / "network.pcap")
         receiver.close()
         remove_contacts(d)
 
+    facts["clock_offset"] = d.clock_offset()
     (raw / "oracle.txt").write_text(text, encoding="utf-8")
     (raw / "runtime.txt").write_text(
         d.run("logcat", "-d", "-v", "epoch", "-s", "DVRT") + "\n"

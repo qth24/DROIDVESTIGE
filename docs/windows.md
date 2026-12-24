@@ -32,8 +32,7 @@ Start the emulator and wait for the home screen. Run only one emulator. Then che
 python -m droidvestige.collect check
 ```
 
-Continue if you see `OK`. If you see `STOPPED`, the text after it says what is missing. If you see a
-`WARNING` about tcpdump, you can still continue, but the network source will be empty.
+Continue if you see `OK`. If you see `STOPPED`, the text after it says what is missing.
 
 ## 3. Build the app
 

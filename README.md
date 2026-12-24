@@ -6,7 +6,8 @@ This is the first small end-to-end flow: create synthetic logs, hide part of the
 guess what was hidden, then score the guess. It needs no emulator and no GPU. This repository
 contains no malware.
 
-To collect real logs from the simulator app on Windows 11, see [docs/windows.md](docs/windows.md).
+To collect real logs from the simulator app, see [docs/ubuntu-vm.md](docs/ubuntu-vm.md) (Ubuntu, also
+in a VM on Windows 11) or [docs/windows.md](docs/windows.md) (directly on Windows 11).
 
 ## Quick start
 
@@ -34,6 +35,7 @@ python -m pytest
 | Scoring | `droidvestige/scoring.py` | HER, ERR_h, edge F1, Unknown, Brier |
 | Simulator app | `simulator/` | Benign app that runs pair P7 in an emulator |
 | Log collection | `droidvestige/collect.py` | Runs the app and saves logs from four sources |
+| Ubuntu scripts | `scripts/` | Install everything the emulator needs; run P7A and P7B |
 | Log conversion | `droidvestige/convert.py` | Converts real logs to the common format |
 
 You can also run each step on its own with `generate`, `mask`, `fit`, `predict` and `score`. The
@@ -51,8 +53,9 @@ You can also run each step on its own with `generate`, `mask`, `fit`, `predict` 
 
 1. **The demo uses synthetic logs.** Its numbers only show that the code works. They are not
    research results.
-2. **Log collection has not been run on a real emulator yet.** Its parsers are tested on
-   hand-written lines only.
+2. **Log collection has only been tried on one emulator image**: Android 15 (API 35), Google APIs,
+   x86_64, on Linux and without hardware acceleration, using longer time limits than the defaults.
+   It has not been run on Windows yet.
 3. **Every scenario has 8 events**, so counting the visible events reveals how many are hidden.
    Markov does not use this, but an LSTM or a Transformer could learn it. This must be fixed before
    training such models. An `xfail` test records the problem.

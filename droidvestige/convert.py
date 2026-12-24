@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from .synthetic import SCENARIOS
 
 PACKAGE = "io.droidvestige.simulator"
 STAGED = "staged.txt"
+SERVER_IP, SERVER_PORT = bytes([10, 0, 2, 2]), 8080
 BEFORE, AFTER = 0.2, 6.0  # how far, in seconds, a record may lie from the true start of its step
 
 Found = tuple[float, str, str]  # time, source, step key
@@ -82,13 +84,27 @@ def parse_syscall(text: str) -> list[Found]:
     return out
 
 
-def parse_network(text: str) -> list[Found]:
-    """tcpdump text. Only packets that carry data to the server count as sending."""
-    out = []
-    for line in text.splitlines():
-        t = _logcat_time(line)
-        if t is not None and re.search(r"> 10\.0\.2\.2\.8080:.*length [1-9]", line):
-            out.append((t, "network", "send"))
+def parse_network(pcap: bytes, clock_offset: float) -> list[Found]:
+    """Packets that carry data to the server count as sending.
+
+    The capture is stamped with the computer's clock; clock_offset turns that into device time.
+    """
+    order = {b"\xd4\xc3\xb2\xa1": "<", b"\xa1\xb2\xc3\xd4": ">"}.get(pcap[:4])
+    if order is None or struct.unpack(order + "I", pcap[20:24])[0] != 1:
+        raise ValueError("network.pcap is not a classic Ethernet capture")
+    out, at = [], 24
+    while at + 16 <= len(pcap):
+        seconds, micros, size, _ = struct.unpack(order + "4I", pcap[at:at + 16])
+        ip = pcap[at + 30:at + 16 + size]  # skip the record header and the Ethernet header
+        ethertype = pcap[at + 28:at + 30]
+        at += 16 + size
+        if ethertype != b"\x08\x00" or len(ip) < 40 or ip[9] != 6 or ip[16:20] != SERVER_IP:
+            continue
+        ip_header = (ip[0] & 15) * 4
+        tcp = ip[ip_header:]
+        data = int.from_bytes(ip[2:4], "big") - ip_header - (tcp[12] >> 4) * 4
+        if int.from_bytes(tcp[2:4], "big") == SERVER_PORT and data > 0:
+            out.append((seconds + micros / 1e6 + clock_offset, "network", "send"))
     return out
 
 
@@ -124,7 +140,7 @@ def convert(raw: Path) -> tuple[Recording, str]:
         raise ValueError(f"steps in the log do not match the script: {sorted(began)}")
 
     found = (parse_facts(meta) + parse_runtime(read("runtime")) + parse_syscall(read("syscall"))
-             + parse_network(read("network")) + parse_filesystem(read("filesystem")))
+             + parse_network((raw / "network.pcap").read_bytes(), meta["clock_offset"]) + parse_filesystem(read("filesystem")))
     ids = {s.key: f"e{i}" for i, s in enumerate(steps, 1)}
     order = sorted(began.values()) + [meta["end"]]
     records, unused, count = [], Counter(), Counter()

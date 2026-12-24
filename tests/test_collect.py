@@ -1,6 +1,7 @@
 """Parsers, on hand-written lines in the documented formats. No device is involved, so these tests
 do not show that a given emulator image prints exactly this."""
 import json
+import struct
 
 import pytest
 
@@ -22,11 +23,21 @@ SYSCALL = f"""strace: Process 4242 attached with 21 threads
 [pid  4260] {T + 42}.120000 sendto(90, ""..., 180, 0, NULL, 0) = 180
 [pid  4260] {T + 46}.110000 unlinkat(AT_FDCWD, "{F}/staged.txt", 0) = 0
 """
-NETWORK = f"""tcpdump: listening on any
-{T + 42}.112000 eth0  Out IP 10.0.2.15.41000 > 10.0.2.2.8080: Flags [S], seq 1, win 65535, length 0
-{T + 42}.121000 eth0  Out IP 10.0.2.15.41000 > 10.0.2.2.8080: Flags [P.], seq 1:181, ack 1, win 343, length 180: HTTP: POST / HTTP/1.1
-{T + 42}.125000 eth0  In  IP 10.0.2.2.8080 > 10.0.2.15.41000: Flags [P.], seq 1:60, ack 181, win 65535, length 59: HTTP
-"""
+
+
+def packet(t, to_server, data):
+    here, server = bytes([10, 0, 2, 15]), bytes([10, 0, 2, 2])
+    ports = (41000, 8080) if to_server else (8080, 41000)
+    tcp = struct.pack(">HHIIBBHHH", *ports, 1, 1, 5 << 4, 24, 65535, 0, 0) + b"x" * data
+    ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(tcp), 0, 0, 64, 6, 0)
+    frame = bytes(12) + b"\x08\x00" + ip + (here + server if to_server else server + here) + tcp
+    return struct.pack("<4I", int(t), round(t % 1 * 1e6), len(frame), len(frame)) + frame
+
+
+OFFSET = 1.5  # the device clock runs ahead of the computer's
+PCAP = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+NETWORK = PCAP + b"".join(packet(T + 42 - OFFSET + dt, up, n) for dt, up, n in [
+    (.112, True, 0), (.121, True, 180), (.125, False, 59)])
 FILESYSTEM = f"""{T + 34}.115000000 n\t{F}\tstaged.txt
 {T + 34}.118000000 w\t{F}\tstaged.txt
 {T + 46}.115000000 d\t{F}\tstaged.txt
@@ -38,15 +49,16 @@ RUNTIME = f"""--------- beginning of main
 """
 
 
-def write_run(folder, scenario="P7A", **changes):
+def write_run(folder, scenario="P7A", network=NETWORK, **changes):
     raw = folder / f"{scenario}-1"
     raw.mkdir()
-    texts = {"oracle": ORACLE, "syscall": SYSCALL, "network": NETWORK,
+    texts = {"oracle": ORACLE, "syscall": SYSCALL,
              "filesystem": FILESYSTEM, "runtime": RUNTIME, **changes}
     for name, text in texts.items():
         (raw / f"{name}.txt").write_text(text)
+    (raw / "network.pcap").write_bytes(network)
     (raw / "meta.json").write_text(json.dumps({
-        "scenario": scenario, "run": 1, "start": T, "end": T + 50.0,
+        "scenario": scenario, "run": 1, "clock_offset": OFFSET, "start": T, "end": T + 50.0,
         "truth": {"install": T + 1.0, "start": T + 10.0, "grant": T + 20.0},
         "install_mtime": f"{T + 2}.5", "grant_mtime": f"{T + 20}.9", "timezone": "+0000",
         "install_dumpsys": ""}))
@@ -61,6 +73,7 @@ def test_http_run_becomes_a_recording(tmp_path):
         "net.send", "file.delete"]
     send = {r.source for r in rec.records if r.event == "e7"}
     assert send == {"network", "syscall"}
+    assert [r.t for r in rec.records if r.source == "network"] == pytest.approx([T + 42.121])
     seen = build_events(observe(rec, all_masks(rec, seeds=1)[0]).records)
     assert [e.action for e in seen] == [e.action for e in rec.events]
 
@@ -68,7 +81,7 @@ def test_http_run_becomes_a_recording(tmp_path):
 def test_sms_run_becomes_a_recording(tmp_path):
     sms = f"      {T + 42}.105  4242  4260 I DVRT    : sms.send 5554\n"
     no_server = "\n".join(x for x in SYSCALL.splitlines() if "(90," not in x)
-    rec, _ = convert(write_run(tmp_path, "P7B", network="", syscall=no_server,
+    rec, _ = convert(write_run(tmp_path, "P7B", network=PCAP, syscall=no_server,
                                runtime=RUNTIME + sms))
     assert rec.events[6].action == "sms.send"
     assert {r.source for r in rec.records if r.event == "e7"} == {"runtime"}
